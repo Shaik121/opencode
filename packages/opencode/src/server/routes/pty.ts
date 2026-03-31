@@ -1,15 +1,22 @@
 import { Hono } from "hono"
 import { describeRoute, validator, resolver } from "hono-openapi"
-import { upgradeWebSocket } from "hono/bun"
+import { defineWebSocketHelper, type UpgradeWebSocket } from "hono/ws"
 import z from "zod"
 import { Pty } from "@/pty"
 import { PtyID } from "@/pty/schema"
 import { NotFoundError } from "../../storage/db"
 import { errors } from "../error"
-import { lazy } from "../../util/lazy"
 
-export const PtyRoutes = lazy(() =>
-  new Hono()
+export function PtyRoutes(upgradeWebSocket?: UpgradeWebSocket) {
+  const up =
+    upgradeWebSocket ??
+    defineWebSocketHelper((c, events, opts) => {
+      const ws = (c.env as { upgradeWebSocket?: UpgradeWebSocket }).upgradeWebSocket
+      if (!ws) throw new Error("WebSocket upgrade not available")
+      return ws(c, events, opts)
+    })
+
+  return new Hono()
     .get(
       "/",
       describeRoute({
@@ -150,7 +157,7 @@ export const PtyRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ ptyID: PtyID.zod })),
-      upgradeWebSocket(async (c) => {
+      up(async (c) => {
         const id = PtyID.zod.parse(c.req.param("ptyID"))
         const cursor = (() => {
           const value = c.req.query("cursor")
@@ -207,5 +214,5 @@ export const PtyRoutes = lazy(() =>
           },
         }
       }),
-    ),
-)
+    )
+}
